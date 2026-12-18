@@ -1,6 +1,7 @@
 package main
 
 import (
+	"dango_kuon/internal/room"
 	"log"
 	"net/http"
 
@@ -10,14 +11,20 @@ import (
 func main() {
 	router := chi.NewRouter()
 
+	roomManager := room.NewManager()
+	roomHandler := &room.Handler{
+		Manager: roomManager,
+	}
+
 	router.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("DANGO UNO server is running!"))
+		w.Write([]byte("Dango uno server is up!"))
 	})
 
-	log.Println("Dango Uno server running on :8080")
+	router.Route("/api", func(r chi.Router) {
+		r.Post("/rooms", roomHandler.CreateRoom)
+	})
 
-	err := http.ListenAndServe(":8080", router)
-	if err != nil {
-		log.Fatal(err)
+	if err := http.ListenAndServe(":8080", router); err != nil {
+		log.Fatal((err))
 	}
 }
