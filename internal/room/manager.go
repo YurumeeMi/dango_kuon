@@ -10,7 +10,7 @@ import (
 
 const (
 	MinPlayers = 2
-	MacPlayers = 16
+	MaxPlayers = 16
 )
 
 const roomCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789"
