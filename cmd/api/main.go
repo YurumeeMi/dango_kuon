@@ -22,6 +22,11 @@ func main() {
 
 	router.Route("/api", func(r chi.Router) {
 		r.Post("/rooms", roomHandler.CreateRoom)
+		r.Get("/rooms/{code}", roomHandler.GetRoom)
+		r.Post("/rooms/{code}/join", roomHandler.JoinRoom)
+		r.Post("/rooms/{code}/leave", roomHandler.LeaveRoom)
+		r.Patch("/rooms/{code}/ready", roomHandler.SetPlayerReady)
+		r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
 	})
 
 	if err := http.ListenAndServe(":8080", router); err != nil {
