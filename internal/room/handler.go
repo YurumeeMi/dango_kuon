@@ -3,6 +3,8 @@ package room
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
@@ -37,6 +39,10 @@ type ReadyRequest struct {
 type KickPlayerRequest struct {
 	HostID   string `json:"host_id"`
 	TargetID string `json:"target_id"`
+}
+
+type StartGameRequest struct {
+	PlayerID string `json:"player_id"`
 }
 
 func (h *Handler) CreateRoom(w http.ResponseWriter, r *http.Request) {
@@ -175,4 +181,62 @@ func (h *Handler) KickPlayer(w http.ResponseWriter, r *http.Request) {
 
 	respondJSON(w, http.StatusOK, room)
 
+}
+
+func (h *Handler) UpdateRoomSettings(w http.ResponseWriter, r *http.Request) {
+	code := chi.URLParam(r, "code")
+
+	var req struct {
+		PlayerID string       `json:"player_id"`
+		Settings RoomSettings `json:"settings"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+		http.Error(w, "invalid request bodi", http.StatusBadRequest)
+		return
+	}
+
+	if req.PlayerID == "" {
+		http.Error(w, "player_id is required", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.Manager.UpdateRoomSettings(code, req.PlayerID, req.Settings); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	room, err := h.Manager.GetRoom(code)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(room)
+}
+
+func (h *Handler) StartGame(w http.ResponseWriter, r *http.Request) {
+	var req StartGameRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	code := r.PathValue("code")
+
+	if err := h.Manager.StartGame(code, req.PlayerID); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	room, err := h.Manager.GetRoom(code)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, room)
 }

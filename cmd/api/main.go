@@ -26,7 +26,9 @@ func main() {
 		r.Post("/rooms/{code}/join", roomHandler.JoinRoom)
 		r.Post("/rooms/{code}/leave", roomHandler.LeaveRoom)
 		r.Patch("/rooms/{code}/ready", roomHandler.SetPlayerReady)
+		r.Patch("/rooms/{code}/settings", roomHandler.UpdateRoomSettings)
 		r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
+		r.Post("/rooms/{code}/start", roomHandler.StartGame)
 	})
 
 	if err := http.ListenAndServe(":8080", router); err != nil {

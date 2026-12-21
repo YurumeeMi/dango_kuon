@@ -68,6 +68,7 @@ func (m *Manager) CreateRoom(host Player) (*Room, error) {
 		Players:   []Player{host},
 		Status:    StatusWaiting,
 		CreatedAt: time.Now(),
+		Settings:  DefaultRoomSettings(),
 	}
 
 	m.rooms[code] = room
@@ -111,7 +112,7 @@ func (m *Manager) JoinRoom(code string, player Player) (*Room, error) {
 		return nil, errors.New("game has already started")
 	}
 
-	if len(r.Players) >= MaxPlayers {
+	if len(r.Players) >= r.Settings.MaxPlayers {
 		return nil, errors.New("room is full")
 	}
 
@@ -231,4 +232,64 @@ func (m *Manager) KickPlayer(code string, hostID string, targetID string) (*Room
 	)
 
 	return cloneRoom(r), nil
+}
+
+func (m *Manager) UpdateRoomSettings(code, playerID string, settings RoomSettings) error {
+	if err := ValidateRoomSettings(settings); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, exists := m.rooms[code]
+	if !exists {
+		return errors.New("room not found")
+	}
+
+	if r.HostID != playerID {
+		return errors.New("only the host can update room settings")
+	}
+
+	if r.Status != StatusWaiting {
+		return errors.New("room settings can only be changed while waiting")
+	}
+
+	if settings.MaxPlayers < len(r.Players) {
+		return errors.New("mac player cannot be less than current player count")
+	}
+	r.Settings = settings
+	return nil
+
+}
+
+func (m *Manager) StartGame(code, playerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, exists := m.rooms[code]
+	if !exists {
+		return errors.New("room not found")
+	}
+
+	if r.HostID != playerID {
+		return errors.New("only the host can start the game")
+	}
+
+	if r.Status != StatusWaiting {
+		return errors.New("room is not waiting for you bro")
+	}
+
+	if len(r.Players) < MinPlayers {
+		return errors.New("not enough play")
+
+	}
+
+	for _, player := range r.Players {
+		if player.ID != r.HostID && !player.Ready {
+			return errors.New("some players are gooning")
+		}
+	}
+	r.Status = StatusStarting
+	return nil
 }
