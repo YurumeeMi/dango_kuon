@@ -1,7 +1,9 @@
 package game
 
 import (
+	"crypto/rand"
 	"errors"
+	"math/big"
 	"strconv"
 )
 
@@ -45,9 +47,22 @@ func (d *Deck) generateBaseDeck() {
 	}
 }
 
-func generateDeck(playerCount, handSize int) (*Deck, error) {
-	requiredCards := (playerCount * handSize) + 21
+func (d *Deck) Shuffle() error {
+	for i := len(d.Cards) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return err
+		}
 
+		j := int(n.Int64())
+
+		d.Cards[i], d.Cards[j] = d.Cards[j], d.Cards[i]
+	}
+
+	return nil
+}
+
+func generateDeck(playerCount, handSize int) (*Deck, error) {
 	if playerCount < 2 || playerCount > 16 {
 		return nil, errors.New("invalid player count")
 	}
@@ -55,6 +70,12 @@ func generateDeck(playerCount, handSize int) (*Deck, error) {
 	if handSize < 1 || handSize > 20 {
 		return nil, errors.New("invalid hand size")
 	}
+
+	const reserveCards = 20
+	const openingDiscard = 1
+
+	requiredCards := (playerCount * handSize) +
+		reserveCards + openingDiscard
 
 	deck := NewDeck()
 

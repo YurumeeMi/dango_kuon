@@ -79,3 +79,69 @@ func TestUniqueCardIDs(t *testing.T) {
 		seen[card.ID] = true
 	}
 }
+
+func TestShuffle(t *testing.T) {
+	deck, err := generateDeck(8, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	originalSize := len(deck.Cards)
+	original := make(map[string]Card)
+
+	for _, card := range deck.Cards {
+		original[card.ID] = card
+	}
+
+	if err := deck.Shuffle(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(deck.Cards) != originalSize {
+		t.Fatal("deck size changed after shuffle")
+	}
+
+	for _, card := range deck.Cards {
+		expected, exists := original[card.ID]
+
+		if !exists {
+			t.Fatalf("unknown or duplicate card: %s", card.ID)
+		}
+
+		if card != expected {
+			t.Errorf("card modified during shuffle: %s", card.ID)
+		}
+		delete(original, card.ID)
+	}
+
+	if len(original) != 0 {
+		t.Error("cards missing after shuffle")
+	}
+}
+
+func TestShuffleEmptyDeck(t *testing.T) {
+	deck := NewDeck()
+
+	if err := deck.Shuffle(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(deck.Cards) != 0 {
+		t.Error("empty deck should remain empty")
+	}
+}
+
+func TestShuffleSingleCard(t *testing.T) {
+	deck := NewDeck()
+	deck.addCard(Red, Number, 5)
+
+	original := deck.Cards[0]
+
+	if err := deck.Shuffle(); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(deck.Cards) != 1 || deck.Cards[0] != original {
+		t.Error("Single Card Should Remain Unchanged")
+	}
+}
