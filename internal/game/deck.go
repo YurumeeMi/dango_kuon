@@ -85,3 +85,41 @@ func generateDeck(playerCount, handSize int) (*Deck, error) {
 
 	return deck, nil
 }
+
+func (d *Deck) Draw() (Card, error) {
+	if len(d.Cards) == 0 {
+		return Card{}, errors.New("deck is empty")
+	}
+
+	last := len(d.Cards) - 1
+
+	card := d.Cards[last]
+	d.Cards[last] = Card{}
+	d.Cards = d.Cards[:last]
+
+	return card, nil
+}
+
+func (d *Deck) DrawN(count int) ([]Card, error) {
+	if count <= 0 {
+		return nil, errors.New("invalid draw  count")
+	}
+
+	if count > len(d.Cards) {
+		return nil, errors.New("not enough cards")
+	}
+
+	drawn := make([]Card, 0, count)
+
+	for i := 0; i < count; i++ {
+		card, err := d.Draw()
+		if err != nil {
+			return nil, err
+		}
+
+		drawn = append(drawn, card)
+	}
+
+	return drawn, nil
+
+}

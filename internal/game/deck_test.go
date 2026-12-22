@@ -145,3 +145,68 @@ func TestShuffleSingleCard(t *testing.T) {
 		t.Error("Single Card Should Remain Unchanged")
 	}
 }
+
+func TestDraw(t *testing.T) {
+	deck := NewDeck()
+
+	deck.addCard(Red, Number, 5)
+	deck.addCard(Blue, Number, 3)
+
+	card, err := deck.Draw()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if card.Color != Blue || card.Value != 3 {
+		t.Error("incorrect card drawn")
+	}
+
+	if len(deck.Cards) != 1 {
+		t.Error("incorrect remaining deck size")
+	}
+}
+
+func TestDrawEmptyDeck(t *testing.T) {
+
+	deck := NewDeck()
+
+	_, err := deck.Draw()
+	if err == nil {
+		t.Error("expected an error when drawing from empty deck")
+	}
+}
+
+func TestDrawN(t *testing.T) {
+	deck := NewDeck()
+	deck.generateBaseDeck()
+
+	cards, err := deck.DrawN(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cards) != 7 {
+		t.Error("expected 7 drawn cards")
+	}
+
+	if len(deck.Cards) != 89 {
+		t.Error("expected 89 remaining cards")
+	}
+}
+
+func TestDrawNInvalidCount(t *testing.T) {
+	deck := NewDeck()
+	deck.generateBaseDeck()
+
+	for _, count := range []int{-1, 0, 97} {
+		_, err := deck.DrawN(count)
+
+		if err == nil {
+			t.Errorf("expected error for count %d", count)
+		}
+
+		if len(deck.Cards) != 96 {
+			t.Error("deck changed after invalid draw")
+		}
+	}
+}
