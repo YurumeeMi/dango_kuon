@@ -1,6 +1,7 @@
 package room
 
 import (
+	"dango_kuon/internal/game"
 	"errors"
 	"time"
 )
@@ -27,6 +28,7 @@ type Room struct {
 	Settings  RoomSettings `json:"settings"`
 	Status    RoomStatus   `json:"status"`
 	CreatedAt time.Time    `json:"created_at"`
+	match     *game.Match
 }
 
 type RoomSettings struct {

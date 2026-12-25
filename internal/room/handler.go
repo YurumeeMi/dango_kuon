@@ -3,8 +3,6 @@ package room
 import (
 	"encoding/json"
 	"net/http"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
@@ -184,7 +182,7 @@ func (h *Handler) KickPlayer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateRoomSettings(w http.ResponseWriter, r *http.Request) {
-	code := chi.URLParam(r, "code")
+	code := r.PathValue("code")
 
 	var req struct {
 		PlayerID string       `json:"player_id"`

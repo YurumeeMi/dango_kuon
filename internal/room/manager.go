@@ -2,6 +2,7 @@ package room
 
 import (
 	"crypto/rand"
+	"dango_kuon/internal/game"
 	"errors"
 	"math/big"
 	"sync"
@@ -262,7 +263,6 @@ func (m *Manager) UpdateRoomSettings(code, playerID string, settings RoomSetting
 	return nil
 
 }
-
 func (m *Manager) StartGame(code, playerID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -277,19 +277,33 @@ func (m *Manager) StartGame(code, playerID string) error {
 	}
 
 	if r.Status != StatusWaiting {
-		return errors.New("room is not waiting for you bro")
+		return errors.New("room is not waiting")
 	}
 
 	if len(r.Players) < MinPlayers {
-		return errors.New("not enough play")
-
+		return errors.New("not enough players")
 	}
+
+	playerIDs := make([]string, 0, len(r.Players))
 
 	for _, player := range r.Players {
 		if player.ID != r.HostID && !player.Ready {
-			return errors.New("some players are gooning")
+			return errors.New("not all players are ready")
 		}
+
+		playerIDs = append(playerIDs, player.ID)
 	}
-	r.Status = StatusStarting
+
+	match, err := game.NewMatch(
+		playerIDs,
+		r.Settings.StartingHandSize,
+	)
+	if err != nil {
+		return err
+	}
+
+	r.match = match
+	r.Status = StatusInProgress
+
 	return nil
 }
