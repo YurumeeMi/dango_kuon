@@ -71,3 +71,13 @@ func (h *Hand) Cards() []Card {
 
 	return cards
 }
+
+func (h *Hand) Get(id string) (Card, bool) {
+	for _, card := range h.cards {
+		if card.ID == id {
+			return card, true
+		}
+	}
+
+	return Card{}, false
+}

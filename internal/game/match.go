@@ -14,6 +14,9 @@ type Match struct {
 	CurrentTurn  int
 	Direction    int
 	CurrentColor Color
+	Rules        Rules
+	PendingDraw  int
+	Winner       string
 }
 
 func (m *Match) dealCards(handSize int) error {
@@ -108,6 +111,7 @@ func NewMatch(playerIDs []string, handSize int) (*Match, error) {
 		DrawPile:    deck,
 		DiscardPile: make([]Card, 0),
 		Direction:   1,
+		Rules:       DefaultRules(),
 	}
 
 	if err := match.initializeDiscardPile(); err != nil {
