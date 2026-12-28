@@ -20,10 +20,6 @@ func (m *Match) PlayCard(
 		return errors.New("match has already ended")
 	}
 
-	if m.PendingDraw > 0 {
-		return errors.New("draw penalty must be resolved")
-	}
-
 	if err := m.ValidatePlay(playerID, cardID); err != nil {
 		return err
 	}

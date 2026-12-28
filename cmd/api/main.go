@@ -2,6 +2,7 @@ package main
 
 import (
 	"dango_kuon/internal/room"
+	"dango_kuon/internal/session"
 	"log"
 	"net/http"
 
@@ -12,6 +13,8 @@ func main() {
 	router := chi.NewRouter()
 
 	roomManager := room.NewManager()
+	sessionManager := session.NewManager()
+	sessionHandler := session.NewHandler(sessionManager, false)
 	roomHandler := &room.Handler{
 		Manager: roomManager,
 	}
@@ -29,6 +32,9 @@ func main() {
 		r.Patch("/rooms/{code}/settings", roomHandler.UpdateRoomSettings)
 		r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
 		r.Post("/rooms/{code}/start", roomHandler.StartGame)
+		r.Post("/session/guest", sessionHandler.CreateGuest)
+		r.Get("/session/me", sessionHandler.Me)
+		r.Post("/session/logout", sessionHandler.Logout)
 	})
 
 	if err := http.ListenAndServe(":8080", router); err != nil {

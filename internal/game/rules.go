@@ -59,6 +59,10 @@ func (m *Match) CanPlayCard(card Card) bool {
 }
 
 func (m *Match) ValidatePlay(playerID, cardID string) error {
+
+	if m.Winner != "" {
+		return errors.New("match has already ended")
+	}
 	hand, exists := m.Hands[playerID]
 	if !exists {
 		return errors.New("player not found in match")
@@ -67,16 +71,27 @@ func (m *Match) ValidatePlay(playerID, cardID string) error {
 	if !m.IsPlayerTurn(playerID) {
 		return errors.New("not your turn")
 	}
-
-	for _, card := range hand.Cards() {
-		if card.ID == cardID {
-			if !m.CanPlayCard(card) {
-				return errors.New("card cannot be played")
-			}
-
-			return nil
-		}
+	card, exists := hand.Get(cardID)
+	if !exists {
+		return errors.New("card not found in hand")
 	}
 
-	return errors.New("card not found in player's hand")
+	if m.PendingDraw > 0 {
+		if !m.Rules.StackingEnabled {
+			return errors.New("stacking is disabled")
+		}
+
+		if card.Type != DrawTwo {
+			return errors.New("only draw cards can be stacked")
+		}
+
+		return nil
+	}
+
+	if !m.CanPlayCard(card) {
+		return errors.New("card cannot be played")
+	}
+
+	return nil
+
 }

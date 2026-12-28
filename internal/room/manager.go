@@ -302,6 +302,7 @@ func (m *Manager) StartGame(code, playerID string) error {
 		return err
 	}
 
+	match.Rules.StackingEnabled = r.Settings.StackingEnabled
 	r.match = match
 	r.Status = StatusInProgress
 

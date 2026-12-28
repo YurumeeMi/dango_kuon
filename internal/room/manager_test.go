@@ -286,3 +286,45 @@ func TestRoomSnapshotIsolation(t *testing.T) {
 		t.Error("settings modified through snapshot")
 	}
 }
+
+func TestRoomStackingIntegration(t *testing.T) {
+	manager, r := createTestRoom(t)
+
+	settings := DefaultRoomSettings()
+	settings.StackingEnabled = true
+
+	err := manager.UpdateRoomSettings(r.Code, "p1", settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = manager.JoinRoom(r.Code, Player{
+		ID:       "p2",
+		Username: "Yumee",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = manager.SetPlayerReady(r.Code, "p2", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := manager.StartGame(r.Code, "p1"); err != nil {
+		t.Fatal(err)
+	}
+
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+
+	match := manager.rooms[r.Code].match
+
+	if match == nil {
+		t.Fatal("match was not initialized")
+	}
+
+	if !match.Rules.StackingEnabled {
+		t.Error("room stacking setting was not applied")
+	}
+}
