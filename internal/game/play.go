@@ -80,7 +80,7 @@ func (m *Match) ResolvePenalty(playerID string) error {
 		return errors.New("player hand not found")
 	}
 
-	cards, err := m.DrawPile.DrawN(m.PendingDraw)
+	cards, err := m.drawCards(m.PendingDraw) // What a dumb bug i had made here lol
 	if err != nil {
 		return err
 	}

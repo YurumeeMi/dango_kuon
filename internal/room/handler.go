@@ -1,7 +1,9 @@
 package room
 
 import (
+	"dango_kuon/internal/session"
 	"encoding/json"
+	"io"
 	"net/http"
 )
 
@@ -15,65 +17,69 @@ func NewHandler(manager *Manager) *Handler {
 	}
 }
 
-type CreateRoomRequest struct {
-	PlayerID string `json:"player_id"`
-	Username string `json:"username"`
-}
+func caller(
+	w http.ResponseWriter,
+	r *http.Request,
+	body any,
+) (session.Session, bool) {
+	s, ok := session.FromContext(r.Context())
+	if !ok {
+		http.Error(w, "session required", http.StatusUnauthorized)
+		return s, false
+	}
 
-type JoinRoomRequest struct {
-	PlayerID string `json:"player_id"`
-	Username string `json:"username"`
-}
+	if body == nil && r.ContentLength == 0 {
+		return s, true
+	}
 
-type LeaveRoomRequest struct {
-	PlayerID string `json:"player_id"`
-}
+	if body == nil {
+		body = &struct{}{}
+	}
 
-type ReadyRequest struct {
-	PlayerID string `json:"player_id"`
-	Ready    bool   `json:"ready"`
-}
+	dec := json.NewDecoder(
+		http.MaxBytesReader(w, r.Body, 4096),
+	)
 
-type KickPlayerRequest struct {
-	HostID   string `json:"host_id"`
-	TargetID string `json:"target_id"`
-}
+	dec.DisallowUnknownFields()
 
-type StartGameRequest struct {
-	PlayerID string `json:"player_id"`
-}
+	if dec.Decode(body) != nil || dec.Decode(new(any)) != io.EOF {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return s, false
+	}
+
+	return s, true
+} // Helps in retrieving the guest sessions
 
 func (h *Handler) CreateRoom(w http.ResponseWriter, r *http.Request) {
-	var req CreateRoomRequest
-
-	err := json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	s, ok := caller(w, r, nil)
+	if !ok {
 		return
 	}
 
-	player := Player{
-		ID:       req.PlayerID,
-		Username: req.Username,
-	}
+	room, err := h.Manager.CreateRoom(Player{
+		ID:       s.PlayerID,
+		Username: s.Username,
+	})
 
-	room, err := h.Manager.CreateRoom(player)
-	if err != nil {
-		http.Error(w, err.Error(),
-			http.StatusBadRequest)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-
-	json.NewEncoder(w).Encode(room)
+	result(w, http.StatusCreated, room, err)
 }
 
 func respondJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(data)
+}
+
+func result(w http.ResponseWriter,
+	status int,
+	data any,
+	err error) {
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	respondJSON(w, status, data)
 }
 
 func (h *Handler) GetRoom(w http.ResponseWriter, r *http.Request) {
@@ -90,151 +96,126 @@ func (h *Handler) GetRoom(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) JoinRoom(w http.ResponseWriter, r *http.Request) {
-	var req JoinRoomRequest
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request bohdih", http.StatusBadRequest)
+	s, ok := caller(w, r, nil)
+	if !ok {
 		return
 	}
 
 	player := Player{
-		ID:       req.PlayerID,
-		Username: req.Username,
+		ID:       s.PlayerID,
+		Username: s.Username,
 	}
 
-	room, err := h.Manager.JoinRoom(r.PathValue("code"), player)
-	if err != nil {
-		http.Error(w, err.Error(),
-			http.StatusBadRequest)
-		return
-	}
+	room, err := h.Manager.JoinRoom(
+		r.PathValue("code"),
+		player,
+	)
 
-	respondJSON(w, http.StatusOK, room)
+	result(w, http.StatusOK, room, err)
 }
 
 func (h *Handler) LeaveRoom(w http.ResponseWriter, r *http.Request) {
-	var req LeaveRoomRequest
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Inbalid requhest bohdih sar",
-			http.StatusBadRequest)
+	s, ok := caller(w, r, nil)
+	if !ok {
 		return
 	}
 
-	room, err := h.Manager.LeaveRoom(r.PathValue("code"), req.PlayerID)
-	if err != nil {
-		http.Error(w, err.Error(),
-			http.StatusBadRequest)
-		return
-	}
+	room, err := h.Manager.LeaveRoom(
+		r.PathValue("code"),
+		s.PlayerID,
+	)
 
-	respondJSON(w, http.StatusOK, map[string]any{
+	result(w, http.StatusOK, map[string]any{
 		"message": "Player left the room",
 		"room":    room,
-	})
-
+	}, err)
 }
 
 func (h *Handler) SetPlayerReady(w http.ResponseWriter, r *http.Request) {
-	var req ReadyRequest
+	var req struct {
+		Ready *bool `json:"ready"`
+	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "INlahkfbasichp request", http.StatusBadRequest)
+	s, ok := caller(w, r, &req)
+	if !ok {
+		return
+	}
+
+	if req.Ready == nil {
+		http.Error(w, "ready is required", http.StatusBadRequest)
 		return
 	}
 
 	room, err := h.Manager.SetPlayerReady(
 		r.PathValue("code"),
-		req.PlayerID,
-		req.Ready,
+		s.PlayerID,
+		*req.Ready,
 	)
 
-	if err != nil {
-		http.Error(w, err.Error(),
-			http.StatusBadRequest)
-		return
-	}
-
-	respondJSON(w, http.StatusOK, room)
+	result(w, http.StatusOK, room, err)
 }
 
 func (h *Handler) KickPlayer(w http.ResponseWriter, r *http.Request) {
-	var req KickPlayerRequest
+	var req struct {
+		TargetID string `json:"target_id"`
+	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Are you fucking serious?", http.StatusBadRequest)
+	s, ok := caller(w, r, &req)
+	if !ok {
 		return
 	}
 
-	room, err := h.Manager.KickPlayer(r.PathValue("code"),
-		req.HostID,
+	if req.TargetID == "" {
+		http.Error(w, "target_id is required", http.StatusBadRequest)
+	}
+
+	room, err := h.Manager.KickPlayer(
+		r.PathValue("code"),
+		s.PlayerID,
 		req.TargetID,
 	)
 
-	if err != nil {
-		http.Error(w, err.Error(),
-			http.StatusBadRequest)
-		return
-	}
-
-	respondJSON(w, http.StatusOK, room)
+	result(w, http.StatusOK, room, err)
 
 }
 
 func (h *Handler) UpdateRoomSettings(w http.ResponseWriter, r *http.Request) {
-	code := r.PathValue("code")
 
 	var req struct {
-		PlayerID string       `json:"player_id"`
 		Settings RoomSettings `json:"settings"`
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-
-		http.Error(w, "invalid request bodi", http.StatusBadRequest)
-		return
-	}
-
-	if req.PlayerID == "" {
-		http.Error(w, "player_id is required", http.StatusBadRequest)
-		return
-	}
-
-	if err := h.Manager.UpdateRoomSettings(code, req.PlayerID, req.Settings); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	room, err := h.Manager.GetRoom(code)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(room)
-}
-
-func (h *Handler) StartGame(w http.ResponseWriter, r *http.Request) {
-	var req StartGameRequest
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	s, ok := caller(w, r, &req)
+	if !ok {
 		return
 	}
 
 	code := r.PathValue("code")
 
-	if err := h.Manager.StartGame(code, req.PlayerID); err != nil {
+	if err := h.Manager.UpdateRoomSettings(
+		code,
+		s.PlayerID,
+		req.Settings,
+	); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	room, err := h.Manager.GetRoom(code)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+	h.GetRoom(w, r)
+}
+
+func (h *Handler) StartGame(w http.ResponseWriter, r *http.Request) {
+	s, ok := caller(w, r, nil)
+	if !ok {
 		return
 	}
 
-	respondJSON(w, http.StatusOK, room)
+	code := r.PathValue("code")
+
+	if err := h.Manager.StartGame(code, s.PlayerID); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	h.GetRoom(w, r)
 }

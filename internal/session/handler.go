@@ -20,9 +20,10 @@ func NewHandler(manager *Manager, secure bool) *Handler {
 	}
 }
 
+// This function basically handles all the backend function
 func respondJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Contorol", "no-store")
+	w.Header().Set("Cache-Control", "no-store") // Again A typo it was
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(data)
 }

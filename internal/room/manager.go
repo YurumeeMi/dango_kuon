@@ -79,6 +79,7 @@ func (m *Manager) CreateRoom(host Player) (*Room, error) {
 
 func cloneRoom(r *Room) *Room {
 	copied := *r
+	copied.match = nil // why did i add this tho?
 	copied.Players = append([]Player(nil), r.Players...)
 	return &copied
 }
@@ -93,7 +94,7 @@ func (m *Manager) GetRoom(code string) (*Room, error) {
 	}
 	return cloneRoom(r), nil
 
-}
+} // Basically Handels the room function i.e get code
 
 func (m *Manager) JoinRoom(code string, player Player) (*Room, error) {
 	if player.ID == "" || player.Username == "" {
@@ -138,6 +139,10 @@ func (m *Manager) LeaveRoom(code string, playerID string) (*Room, error) {
 	if !exists {
 		return nil, errors.New("room not found")
 	}
+
+	if r.Status == StatusInProgress {
+		return nil, errors.New("cannot leave an active match")
+	} // Checks if the player is in game and want's to leave. Makes sure the player cannot leave. temp workaround"
 
 	playerIndex := -1
 

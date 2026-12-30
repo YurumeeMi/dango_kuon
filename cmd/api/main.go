@@ -24,19 +24,24 @@ func main() {
 	})
 
 	router.Route("/api", func(r chi.Router) {
-		r.Post("/rooms", roomHandler.CreateRoom)
-		r.Get("/rooms/{code}", roomHandler.GetRoom)
-		r.Post("/rooms/{code}/join", roomHandler.JoinRoom)
-		r.Post("/rooms/{code}/leave", roomHandler.LeaveRoom)
-		r.Patch("/rooms/{code}/ready", roomHandler.SetPlayerReady)
-		r.Patch("/rooms/{code}/settings", roomHandler.UpdateRoomSettings)
-		r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
-		r.Post("/rooms/{code}/start", roomHandler.StartGame)
 		r.Post("/session/guest", sessionHandler.CreateGuest)
 		r.Get("/session/me", sessionHandler.Me)
 		r.Post("/session/logout", sessionHandler.Logout)
-	})
 
+		r.Group(func(r chi.Router) {
+			r.Use(sessionHandler.RequireAuth)
+
+			r.Post("/rooms", roomHandler.CreateRoom)
+			r.Get("/rooms/{code}", roomHandler.GetRoom)
+			r.Post("/rooms/{code}/join", roomHandler.JoinRoom)
+			r.Post("/rooms/{code}/leave", roomHandler.LeaveRoom)
+			r.Patch("/rooms/{code}/ready", roomHandler.SetPlayerReady)
+			r.Patch("/rooms/{code}/settings", roomHandler.UpdateRoomSettings)
+			r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
+			r.Post("/rooms/{code}/start", roomHandler.StartGame)
+
+		})
+	})
 	if err := http.ListenAndServe(":8080", router); err != nil {
 		log.Fatal((err))
 	}
