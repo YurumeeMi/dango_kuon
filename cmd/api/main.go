@@ -39,6 +39,7 @@ func main() {
 			r.Patch("/rooms/{code}/settings", roomHandler.UpdateRoomSettings)
 			r.Delete("/rooms/{code}/players", roomHandler.KickPlayer)
 			r.Post("/rooms/{code}/start", roomHandler.StartGame)
+			r.Get("/rooms/{code}/state", roomHandler.GetGameState)
 
 		})
 	})
