@@ -125,3 +125,68 @@ func (h *Handler) PlayCard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, state)
 }
+
+func (m *Manager) DrawCard(code, id string) (*game.GameState, error) {
+	return m.move(code, id, func(match *game.Match) error {
+		_, err := match.DrawCard(id)
+		return err
+	})
+}
+
+func (h *Handler) DrawCard(w http.ResponseWriter, r *http.Request) {
+	s, ok := caller(w, r, nil)
+	if !ok {
+		return
+	}
+
+	state, err := h.Manager.DrawCard(
+		r.PathValue("code"),
+		s.PlayerID,
+	)
+
+	if err != nil {
+		if errors.Is(err, errNotSeated) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	respondJSON(w, http.StatusOK, state)
+}
+
+func (m *Manager) ResolvePenalty(
+	code, id string,
+) (*game.GameState, error) {
+	return m.move(code, id, func(match *game.Match) error {
+		return match.ResolvePenalty(id)
+	})
+}
+
+func (h *Handler) ResolvePenalty(w http.ResponseWriter, r *http.Request) {
+	s, ok := caller(w, r, nil)
+	if !ok {
+		return
+	}
+
+	state, err := h.Manager.ResolvePenalty(
+		r.PathValue("code"),
+		s.PlayerID,
+	)
+
+	if err != nil {
+		if errors.Is(err, errNotSeated) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	respondJSON(w, http.StatusOK, state)
+}

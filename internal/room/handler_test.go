@@ -6,128 +6,44 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"dango_kuon/internal/session"
 )
 
-func TestCreateRoomHandler(t *testing.T) {
-	manager := NewManager()
-	handler := NewHandler(manager)
+type testGuest struct {
+	auth   *session.Handler
+	cookie *http.Cookie
+	id     string
+}
 
-	body := `{
-		"player_id": "p1",
-		"username": "Yumee"
-	}`
+func guest(t *testing.T, name string) testGuest {
+	t.Helper()
 
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/rooms",
-		strings.NewReader(body),
-	)
+	sm := session.NewManager()
 
-	req.Header.Set("Content-Type", "application/json")
-
-	rec := httptest.NewRecorder()
-
-	handler.CreateRoom(rec, req)
-
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s",
-			rec.Code, rec.Body.String())
-	}
-
-	var room Room
-
-	if err := json.NewDecoder(rec.Body).Decode(&room); err != nil {
+	s, token, err := sm.CreateGuest(name)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if room.HostID != "p1" {
-		t.Error("incorrect host ID")
-	}
-
-	if len(room.Code) != 6 {
-		t.Error("invalid room code")
-	}
-
-	if room.Status != StatusWaiting {
-		t.Error("incorrect room status")
+	return testGuest{
+		auth: session.NewHandler(sm, false),
+		cookie: &http.Cookie{
+			Name:  session.CookieName,
+			Value: token,
+		},
+		id: s.PlayerID,
 	}
 }
 
-func TestCreateRoomInvalidJSON(t *testing.T) {
-	handler := NewHandler(NewManager())
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/api/rooms",
-		strings.NewReader(`{invalid json}`),
-	)
-
-	rec := httptest.NewRecorder()
-
-	handler.CreateRoom(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", rec.Code)
-	}
-}
-
-func TestGetRoomHandler(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
-
-	req := httptest.NewRequest(
-		http.MethodGet,
-		"/api/rooms/"+r.Code,
-		nil,
-	)
-
-	req.SetPathValue("code", r.Code)
-
-	rec := httptest.NewRecorder()
-
-	handler.GetRoom(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-
-	var result Room
-
-	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	if result.Code != r.Code {
-		t.Error("incorrect room returned")
-	}
-}
-
-func TestGetRoomNotFound(t *testing.T) {
-	handler := NewHandler(NewManager())
-
-	req := httptest.NewRequest(
-		http.MethodGet,
-		"/api/rooms/ABC123",
-		nil,
-	)
-
-	req.SetPathValue("code", "ABC123")
-
-	rec := httptest.NewRecorder()
-
-	handler.GetRoom(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d", rec.Code)
-	}
-}
-
-func performRequest(
-	handler http.HandlerFunc,
-	method string,
-	code string,
-	body string,
+func (g testGuest) call(
+	t *testing.T,
+	fn http.HandlerFunc,
+	method, code, body string,
+	want int,
 ) *httptest.ResponseRecorder {
+	t.Helper()
+
 	req := httptest.NewRequest(
 		method,
 		"/api/rooms/"+code,
@@ -136,109 +52,201 @@ func performRequest(
 
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("code", code)
+	req.AddCookie(g.cookie)
 
 	rec := httptest.NewRecorder()
 
-	handler(rec, req)
+	g.auth.RequireAuth(fn).ServeHTTP(rec, req)
+
+	if rec.Code != want {
+		t.Fatalf("expected %d, got %d: %s",
+			want, rec.Code, rec.Body.String())
+	}
 
 	return rec
 }
 
+func lobby(t *testing.T) (*Handler, testGuest, Room) {
+	t.Helper()
+
+	h := NewHandler(NewManager())
+	host := guest(t, "Host")
+
+	rec := host.call(
+		t, h.CreateRoom, "POST", "", "", 201,
+	)
+
+	var r Room
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+
+	return h, host, r
+}
+
+func TestCreateRoomHandler(t *testing.T) {
+	_, host, r := lobby(t)
+
+	if r.HostID != host.id {
+		t.Error("incorrect host ID")
+	}
+
+	if len(r.Code) != 6 {
+		t.Error("invalid room code")
+	}
+
+	if r.Status != StatusWaiting {
+		t.Error("incorrect room status")
+	}
+
+	if len(r.Players) != 1 {
+		t.Fatal("expected one player")
+	}
+
+	if r.Players[0].Username != "Host" {
+		t.Error("incorrect host username")
+	}
+}
+
+func TestCreateRoomInvalidJSON(t *testing.T) {
+	h := NewHandler(NewManager())
+	host := guest(t, "Host")
+
+	host.call(t, h.CreateRoom, "POST", "", "{", 400)
+}
+
+func TestCreateRoomUnauthorized(t *testing.T) {
+	h := NewHandler(NewManager())
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/rooms",
+		nil,
+	)
+
+	rec := httptest.NewRecorder()
+
+	h.CreateRoom(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestGetRoomHandler(t *testing.T) {
+	h, host, r := lobby(t)
+
+	rec := host.call(
+		t, h.GetRoom, "GET", r.Code, "", 200,
+	)
+
+	var got Room
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Code != r.Code {
+		t.Error("incorrect room returned")
+	}
+}
+
+func TestGetRoomNotFound(t *testing.T) {
+	h := NewHandler(NewManager())
+	host := guest(t, "Host")
+
+	host.call(t, h.GetRoom, "GET", "ABC123", "", 404)
+}
+
 func TestJoinLeaveHandlers(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
+	h, host, r := lobby(t)
+	p := guest(t, "Yumee")
 
-	rec := performRequest(
-		handler.JoinRoom,
-		http.MethodPost,
-		r.Code,
-		`{"player_id":"p2","username":"Yumee"}`,
-	)
+	p.call(t, h.JoinRoom, "POST", r.Code, "", 200)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("join failed: %s", rec.Body.String())
-	}
-
-	rec = performRequest(
-		handler.LeaveRoom,
-		http.MethodPost,
-		r.Code,
-		`{"player_id":"p2"}`,
-	)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("leave failed: %s", rec.Body.String())
-	}
-
-	updated, err := manager.GetRoom(r.Code)
+	joined, err := h.Manager.GetRoom(r.Code)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(updated.Players) != 1 {
-		t.Error("unexpected player count")
+	if len(joined.Players) != 2 {
+		t.Fatal("expected two players")
+	}
+
+	if joined.Players[1].ID != p.id {
+		t.Error("incorrect joining player")
+	}
+
+	p.call(t, h.LeaveRoom, "POST", r.Code, "", 200)
+
+	got, err := h.Manager.GetRoom(r.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Players) != 1 || got.Players[0].ID != host.id {
+		t.Fatal("incorrect remaining players")
 	}
 }
 
 func TestKickPlayerHandler(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
+	h, host, r := lobby(t)
+	p := guest(t, "Yumee")
 
-	_, err := manager.JoinRoom(r.Code, Player{
-		ID:       "p2",
-		Username: "Yumee",
-	})
+	p.call(t, h.JoinRoom, "POST", r.Code, "", 200)
+
+	body := `{"target_id":"` + p.id + `"}`
+
+	host.call(t, h.KickPlayer, "DELETE", r.Code, body, 200)
+
+	got, err := h.Manager.GetRoom(r.Code)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rec := performRequest(
-		handler.KickPlayer,
-		http.MethodDelete,
-		r.Code,
-		`{"host_id":"p1","target_id":"p2"}`,
-	)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("kick failed: %s", rec.Body.String())
+	if len(got.Players) != 1 || got.Players[0].ID != host.id {
+		t.Fatal("wrong player kicked")
 	}
+}
 
-	updated, err := manager.GetRoom(r.Code)
+func TestNonHostCannotKick(t *testing.T) {
+	h, host, r := lobby(t)
+	p := guest(t, "Yumee")
+
+	p.call(t, h.JoinRoom, "POST", r.Code, "", 200)
+
+	body := `{"target_id":"` + host.id + `"}`
+
+	p.call(t, h.KickPlayer, "DELETE", r.Code, body, 400)
+
+	got, err := h.Manager.GetRoom(r.Code)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(updated.Players) != 1 {
-		t.Error("player was not removed")
+	if len(got.Players) != 2 {
+		t.Error("unauthorized kick changed room")
 	}
 }
 
 func TestUpdateRoomSettingsHandler(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
+	h, host, r := lobby(t)
 
 	body := `{
-		"player_id": "p1",
-		"settings": {
-			"max_players": 8,
-			"starting_hand_size": 10,
-			"turn_timer_seconds": 60,
-			"stacking_enabled": true
-		}
-	}`
+        "settings": {
+            "max_players": 8,
+            "starting_hand_size": 10,
+            "turn_timer_seconds": 60,
+            "stacking_enabled": true
+        }
+    }`
 
-	rec := performRequest(
-		handler.UpdateRoomSettings,
-		http.MethodPatch,
-		r.Code,
-		body,
+	host.call(
+		t, h.UpdateRoomSettings, "PATCH", r.Code, body, 200,
 	)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("settings update failed: %s", rec.Body.String())
-	}
-
-	updated, err := manager.GetRoom(r.Code)
+	got, err := h.Manager.GetRoom(r.Code)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,85 +258,94 @@ func TestUpdateRoomSettingsHandler(t *testing.T) {
 		StackingEnabled:  true,
 	}
 
-	if updated.Settings != expected {
-		t.Errorf("unexpected settings: %+v", updated.Settings)
+	if got.Settings != expected {
+		t.Errorf("unexpected settings: %+v", got.Settings)
 	}
 }
 
 func TestStartGameHandler(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
+	h, host, r := lobby(t)
+	p := guest(t, "Yumee")
 
-	_, err := manager.JoinRoom(r.Code, Player{
-		ID:       "p2",
-		Username: "Yumee",
-	})
-	if err != nil {
+	p.call(t, h.JoinRoom, "POST", r.Code, "", 200)
+
+	p.call(
+		t, h.SetPlayerReady, "PATCH",
+		r.Code, `{"ready":true}`, 200,
+	)
+
+	rec := host.call(
+		t, h.StartGame, "POST", r.Code, "", 200,
+	)
+
+	var got Room
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := performRequest(
-		handler.SetPlayerReady,
-		http.MethodPatch,
-		r.Code,
-		`{"player_id":"p2","ready":true}`,
-	)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("ready failed: %s", rec.Body.String())
-	}
-
-	rec = performRequest(
-		handler.StartGame,
-		http.MethodPost,
-		r.Code,
-		`{"player_id":"p1"}`,
-	)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("start failed: %s", rec.Body.String())
-	}
-
-	var result Room
-
-	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	if result.Status != StatusInProgress {
-		t.Error("game did not start")
+	if got.Status != StatusInProgress {
+		t.Fatal("match did not start")
 	}
 }
 
+func TestNonHostCannotStart(t *testing.T) {
+	h, _, r := lobby(t)
+	p := guest(t, "Yumee")
+
+	p.call(t, h.JoinRoom, "POST", r.Code, "", 200)
+
+	p.call(
+		t, h.SetPlayerReady, "PATCH",
+		r.Code, `{"ready":true}`, 200,
+	)
+
+	p.call(t, h.StartGame, "POST", r.Code, "", 400)
+}
+
+func TestMissingReadyField(t *testing.T) {
+	h, host, r := lobby(t)
+
+	host.call(
+		t, h.SetPlayerReady, "PATCH", r.Code, `{}`, 400,
+	)
+}
+
+func TestRejectSuppliedPlayerID(t *testing.T) {
+	h, _, r := lobby(t)
+	p := guest(t, "Yumee")
+
+	p.call(
+		t, h.JoinRoom, "POST", r.Code,
+		`{"player_id":"fake","username":"Fake"}`, 400,
+	)
+}
+
 func TestInvalidJSONHandlers(t *testing.T) {
-	manager, r := createTestRoom(t)
-	handler := NewHandler(manager)
+	h, host, r := lobby(t)
 
 	tests := []struct {
-		name    string
-		method  string
-		handler http.HandlerFunc
+		name   string
+		method string
+		fn     http.HandlerFunc
 	}{
-		{"Join", http.MethodPost, handler.JoinRoom},
-		{"Leave", http.MethodPost, handler.LeaveRoom},
-		{"Ready", http.MethodPatch, handler.SetPlayerReady},
-		{"Kick", http.MethodDelete, handler.KickPlayer},
-		{"Settings", http.MethodPatch, handler.UpdateRoomSettings},
-		{"Start", http.MethodPost, handler.StartGame},
+		{"Join", "POST", h.JoinRoom},
+		{"Leave", "POST", h.LeaveRoom},
+		{"Ready", "PATCH", h.SetPlayerReady},
+		{"Kick", "DELETE", h.KickPlayer},
+		{"Settings", "PATCH", h.UpdateRoomSettings},
+		{"Start", "POST", h.StartGame},
+		{"Play", "POST", h.PlayCard},
+		{"Draw", "POST", h.DrawCard},
+		{"Penalty", "POST", h.ResolvePenalty},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := performRequest(
-				tt.handler,
-				tt.method,
-				r.Code,
-				`{invalid json}`,
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			host.call(
+				t, tc.fn, tc.method,
+				r.Code, `{invalid json}`, 400,
 			)
-
-			if rec.Code != http.StatusBadRequest {
-				t.Errorf("expected 400, got %d", rec.Code)
-			}
 		})
 	}
 }

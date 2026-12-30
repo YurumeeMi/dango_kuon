@@ -41,6 +41,8 @@ func main() {
 			r.Post("/rooms/{code}/start", roomHandler.StartGame)
 			r.Get("/rooms/{code}/state", roomHandler.GetGameState)
 			r.Post("/rooms/{code}/play", roomHandler.PlayCard)
+			r.Post("/rooms/{code}/draw", roomHandler.DrawCard)
+			r.Post("/rooms/{code}/penalty", roomHandler.ResolvePenalty)
 
 		})
 	})
