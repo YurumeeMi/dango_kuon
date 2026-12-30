@@ -56,3 +56,72 @@ func (h *Handler) GetGameState(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, state)
 }
+
+func (m *Manager) move(
+	code, id string,
+	apply func(*game.Match) error,
+) (*game.GameState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	match, err := m.matchFor(code, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := apply(match); err != nil {
+		return nil, err
+	}
+
+	if match.Winner != "" {
+		m.rooms[code].Status = StatusFinished
+	}
+
+	return match.GetState(id)
+}
+
+func (m *Manager) PlayCard(
+	code, id, cardID string,
+	color game.Color,
+) (*game.GameState, error) {
+	return m.move(code, id, func(match *game.Match) error {
+		return match.PlayCard(id, cardID, color)
+	})
+}
+
+func (h *Handler) PlayCard(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CardID string     `json:"card_id"`
+		Color  game.Color `json:"color"`
+	}
+
+	s, ok := caller(w, r, &req)
+	if !ok {
+		return
+	}
+
+	if req.CardID == "" {
+		http.Error(w, "card_id is required", http.StatusBadRequest)
+		return
+	}
+
+	state, err := h.Manager.PlayCard(
+		r.PathValue("code"),
+		s.PlayerID,
+		req.CardID,
+		req.Color,
+	)
+
+	if err != nil {
+		if errors.Is(err, errNotSeated) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	respondJSON(w, http.StatusOK, state)
+}
