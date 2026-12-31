@@ -11,6 +11,7 @@ func (h *Hub) ServeClient(
 	r *http.Request,
 	playerID string,
 	rooomCode string,
+	onConnect func(),
 ) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -23,6 +24,10 @@ func (h *Hub) ServeClient(
 
 	h.Register(client)
 	defer h.Unregister(client)
+
+	if onConnect != nil {
+		onConnect()
+	}
 
 	ctx := conn.CloseRead(r.Context())
 

@@ -1,10 +1,15 @@
 package game
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 type PlayerState struct {
-	ID        string `json:"id"`
-	CardCount int    `json:"card_count"`
+	ID         string `json:"id"`
+	CardCount  int    `json:"card_count"`
+	AFKStrikes int    `json:"afk_strikes"`
+	IsAFK      bool   `json:"is_afk"`
 }
 
 type GameState struct {
@@ -20,9 +25,11 @@ type GameState struct {
 	YourTurn         bool             `json:"your_turn"`
 	GameOver         bool             `json:"game_over"`
 	AvailableActions AvailableActions `json:"available_actions"`
+	TurnDeadline     *time.Time       `json:"turn_deadline"`
 }
 
 func (m *Match) GetState(playerID string) (*GameState, error) {
+
 	hand, exists := m.Hands[playerID]
 	if !exists {
 		return nil, errors.New("player not found in match")
@@ -50,8 +57,10 @@ func (m *Match) GetState(playerID string) (*GameState, error) {
 		}
 
 		players = append(players, PlayerState{
-			ID:        id,
-			CardCount: playerHand.Size(),
+			ID:         id,
+			CardCount:  playerHand.Size(),
+			AFKStrikes: m.AFKStrikes[id],
+			IsAFK:      m.AFKStrikes[id] >= 3,
 		})
 	}
 
@@ -70,6 +79,12 @@ func (m *Match) GetState(playerID string) (*GameState, error) {
 		YourTurn:         !gameOver && m.IsPlayerTurn(playerID),
 		GameOver:         gameOver,
 		AvailableActions: m.GetAvailableActions(playerID), // checks if there are available actions
+
+	}
+
+	if !m.TurnDeadline.IsZero() && !gameOver {
+		deadline := m.TurnDeadline
+		state.TurnDeadline = &deadline
 	}
 	return state, nil
 }

@@ -64,12 +64,13 @@ func (m *Manager) CreateRoom(host Player) (*Room, error) {
 		}
 	}
 	room := &Room{
-		Code:      code,
-		HostID:    host.ID,
-		Players:   []Player{host},
-		Status:    StatusWaiting,
-		CreatedAt: time.Now(),
-		Settings:  DefaultRoomSettings(),
+		Code:         code,
+		HostID:       host.ID,
+		Players:      []Player{host},
+		Status:       StatusWaiting,
+		CreatedAt:    time.Now(),
+		LastActivity: time.Now(),
+		Settings:     DefaultRoomSettings(),
 	}
 
 	m.rooms[code] = room
@@ -308,6 +309,11 @@ func (m *Manager) StartGame(code, playerID string) error {
 	}
 
 	match.Rules.StackingEnabled = r.Settings.StackingEnabled
+	match.TurnDuration = time.Duration(
+		r.Settings.TurnTimerSeconds,
+	) * time.Second
+
+	match.ResetTurnTimer()
 	r.match = match
 	r.Status = StatusInProgress
 

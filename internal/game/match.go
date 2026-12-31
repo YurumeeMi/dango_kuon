@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"math/big"
+	"time"
 )
 
 type Match struct {
@@ -17,6 +18,9 @@ type Match struct {
 	Rules        Rules
 	PendingDraw  int
 	Winner       string
+	TurnDuration time.Duration
+	TurnDeadline time.Time
+	AFKStrikes   map[string]int
 }
 
 func (m *Match) dealCards(handSize int) error {
@@ -112,6 +116,7 @@ func NewMatch(playerIDs []string, handSize int) (*Match, error) {
 		DiscardPile: make([]Card, 0),
 		Direction:   1,
 		Rules:       DefaultRules(),
+		AFKStrikes:  make(map[string]int),
 	}
 
 	if err := match.initializeDiscardPile(); err != nil {

@@ -22,13 +22,14 @@ type Player struct {
 }
 
 type Room struct {
-	Code      string       `json:"code"`
-	HostID    string       `json:"host_id"`
-	Players   []Player     `json:"players"`
-	Settings  RoomSettings `json:"settings"`
-	Status    RoomStatus   `json:"status"`
-	CreatedAt time.Time    `json:"created_at"`
-	match     *game.Match
+	Code         string       `json:"code"`
+	HostID       string       `json:"host_id"`
+	Players      []Player     `json:"players"`
+	Settings     RoomSettings `json:"settings"`
+	Status       RoomStatus   `json:"status"`
+	CreatedAt    time.Time    `json:"created_at"`
+	match        *game.Match
+	LastActivity time.Time `json:"last_activity"`
 }
 
 type RoomSettings struct {

@@ -1,6 +1,9 @@
 package room
 
-import "net/http"
+import (
+	"dango_kuon/internal/realtime"
+	"net/http"
+)
 
 func (h *Handler) WebSocket(w http.ResponseWriter, r *http.Request) {
 	s, ok := caller(w, r, nil)
@@ -34,5 +37,15 @@ func (h *Handler) WebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.Hub.ServeClient(w, r, s.PlayerID, code)
+	h.Hub.ServeClient(w, r, s.PlayerID, code, func() {
+		state, err := h.Manager.GetGameState(code, s.PlayerID)
+		if err != nil {
+			return
+		}
+
+		h.Hub.SendToPlayer(code, s.PlayerID, realtime.Event{
+			Type: "game_state",
+			Data: state,
+		})
+	})
 }

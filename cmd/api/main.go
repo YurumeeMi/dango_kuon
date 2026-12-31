@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"dango_kuon/internal/room"
 	"dango_kuon/internal/session"
 	"log"
@@ -16,7 +17,11 @@ func main() {
 	sessionManager := session.NewManager()
 	sessionHandler := session.NewHandler(sessionManager, false)
 	roomHandler := room.NewHandler(roomManager)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
+	go roomHandler.RunTurnTimers(ctx)
+	go roomHandler.RunRoomCleanup(ctx)
 	router.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Dango uno server is up!"))
 	})

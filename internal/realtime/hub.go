@@ -3,11 +3,13 @@ package realtime
 import (
 	"encoding/json"
 	"sync"
+	"time"
 )
 
 type Hub struct {
-	mu    sync.RWMutex
-	rooms map[string]map[*Client]struct{}
+	mu                sync.RWMutex
+	rooms             map[string]map[*Client]struct{}
+	disconnectedSince map[string]time.Time
 }
 
 type Event struct {
@@ -17,7 +19,8 @@ type Event struct {
 
 func NewHub() *Hub {
 	return &Hub{
-		rooms: make(map[string]map[*Client]struct{}),
+		rooms:             make(map[string]map[*Client]struct{}),
+		disconnectedSince: make(map[string]time.Time),
 	}
 }
 
@@ -30,6 +33,7 @@ func (h *Hub) Register(c *Client) {
 	}
 
 	h.rooms[c.RoomCode][c] = struct{}{}
+	delete(h.disconnectedSince, c.RoomCode)
 }
 
 func (h *Hub) Unregister(c *Client) {
@@ -47,6 +51,7 @@ func (h *Hub) Unregister(c *Client) {
 
 	if len(clients) == 0 {
 		delete(h.rooms, c.RoomCode)
+		h.disconnectedSince[c.RoomCode] = time.Now()
 	}
 }
 
@@ -121,6 +126,7 @@ func (h *Hub) DisconnectPlayer(roomCode, playerID string) {
 
 	if len(clients) == 0 {
 		delete(h.rooms, roomCode)
+		h.disconnectedSince[roomCode] = time.Now()
 	}
 
 	h.mu.Unlock()
@@ -128,4 +134,19 @@ func (h *Hub) DisconnectPlayer(roomCode, playerID string) {
 	for _, client := range disconnected {
 		client.conn.CloseNow()
 	}
+}
+
+func (h *Hub) DisconnectedSince(roomCode string) (time.Time, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	since, exists := h.disconnectedSince[roomCode]
+	return since, exists
+}
+
+func (h *Hub) ForgetRoom(code string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	delete(h.disconnectedSince, code)
 }

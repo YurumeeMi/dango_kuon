@@ -5,6 +5,7 @@ import (
 	"dango_kuon/internal/realtime"
 	"errors"
 	"net/http"
+	"time"
 )
 
 var errNotSeated = errors.New("player not in match")
@@ -70,10 +71,17 @@ func (m *Manager) move(
 		return nil, err
 	}
 
+	if match.TurnExpired() {
+		return nil, errors.New("turn time expired")
+	}
 	if err := apply(match); err != nil {
 		return nil, err
 	}
 
+	match.ResetTurnTimer()
+
+	delete(match.AFKStrikes, id)
+	m.rooms[code].LastActivity = time.Now()
 	if match.Winner != "" {
 		m.rooms[code].Status = StatusFinished
 	}
