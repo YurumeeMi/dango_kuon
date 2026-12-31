@@ -1,6 +1,7 @@
 package room
 
 import (
+	"dango_kuon/internal/realtime"
 	"dango_kuon/internal/session"
 	"encoding/json"
 	"io"
@@ -9,11 +10,13 @@ import (
 
 type Handler struct {
 	Manager *Manager
+	Hub     *realtime.Hub
 }
 
 func NewHandler(manager *Manager) *Handler {
 	return &Handler{
 		Manager: manager,
+		Hub:     realtime.NewHub(),
 	}
 }
 
@@ -111,6 +114,15 @@ func (h *Handler) JoinRoom(w http.ResponseWriter, r *http.Request) {
 		player,
 	)
 
+	if err == nil {
+		h.Hub.Broadcast(room.Code, realtime.Event{
+			Type: "player_joined",
+			Data: map[string]any{
+				"player_id": s.PlayerID,
+				"username":  s.Username,
+			},
+		})
+	}
 	result(w, http.StatusOK, room, err)
 }
 
@@ -125,6 +137,19 @@ func (h *Handler) LeaveRoom(w http.ResponseWriter, r *http.Request) {
 		s.PlayerID,
 	)
 
+	if err == nil {
+		h.Hub.DisconnectPlayer(r.PathValue("code"), s.PlayerID)
+	}
+
+	if err == nil && room != nil {
+		h.Hub.Broadcast(room.Code, realtime.Event{
+			Type: "player_left",
+			Data: map[string]any{
+				"player_id": s.PlayerID,
+				"host_id":   room.HostID,
+			},
+		})
+	}
 	result(w, http.StatusOK, map[string]any{
 		"message": "Player left the room",
 		"room":    room,
@@ -152,6 +177,15 @@ func (h *Handler) SetPlayerReady(w http.ResponseWriter, r *http.Request) {
 		*req.Ready,
 	)
 
+	if err == nil {
+		h.Hub.Broadcast(room.Code, realtime.Event{
+			Type: "player_ready",
+			Data: map[string]any{
+				"player_id": s.PlayerID,
+				"ready":     *req.Ready,
+			},
+		})
+	}
 	result(w, http.StatusOK, room, err)
 }
 
@@ -166,7 +200,9 @@ func (h *Handler) KickPlayer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.TargetID == "" {
+
 		http.Error(w, "target_id is required", http.StatusBadRequest)
+		return
 	}
 
 	room, err := h.Manager.KickPlayer(
@@ -174,6 +210,17 @@ func (h *Handler) KickPlayer(w http.ResponseWriter, r *http.Request) {
 		s.PlayerID,
 		req.TargetID,
 	)
+
+	if err == nil {
+		h.Hub.DisconnectPlayer(room.Code, req.TargetID)
+
+		h.Hub.Broadcast(room.Code, realtime.Event{
+			Type: "player_kicked",
+			Data: map[string]any{
+				"player_id": req.TargetID,
+			},
+		})
+	}
 
 	result(w, http.StatusOK, room, err)
 
@@ -201,6 +248,10 @@ func (h *Handler) UpdateRoomSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.Hub.Broadcast(code, realtime.Event{
+		Type: "settings_updated",
+		Data: req.Settings,
+	})
 	h.GetRoom(w, r)
 }
 
@@ -217,5 +268,13 @@ func (h *Handler) StartGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.Hub.Broadcast(code, realtime.Event{
+		Type: "game_started",
+		Data: map[string]any{
+			"room_code": code,
+		},
+	})
+
+	h.syncGameState(code)
 	h.GetRoom(w, r)
 }

@@ -15,9 +15,7 @@ func main() {
 	roomManager := room.NewManager()
 	sessionManager := session.NewManager()
 	sessionHandler := session.NewHandler(sessionManager, false)
-	roomHandler := &room.Handler{
-		Manager: roomManager,
-	}
+	roomHandler := room.NewHandler(roomManager)
 
 	router.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Dango uno server is up!"))
@@ -43,6 +41,7 @@ func main() {
 			r.Post("/rooms/{code}/play", roomHandler.PlayCard)
 			r.Post("/rooms/{code}/draw", roomHandler.DrawCard)
 			r.Post("/rooms/{code}/penalty", roomHandler.ResolvePenalty)
+			r.Get("/rooms/{code}/ws", roomHandler.WebSocket)
 
 		})
 	})

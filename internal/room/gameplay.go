@@ -2,6 +2,7 @@ package room
 
 import (
 	"dango_kuon/internal/game"
+	"dango_kuon/internal/realtime"
 	"errors"
 	"net/http"
 )
@@ -122,6 +123,7 @@ func (h *Handler) PlayCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncGameState(r.PathValue("code"))
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, state)
 }
@@ -154,6 +156,7 @@ func (h *Handler) DrawCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncGameState(r.PathValue("code"))
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, state)
 }
@@ -187,6 +190,30 @@ func (h *Handler) ResolvePenalty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncGameState(r.PathValue("code"))
 	w.Header().Set("Cache-Control", "no-store")
 	respondJSON(w, http.StatusOK, state)
+}
+
+func (h *Handler) syncGameState(code string) {
+	room, err := h.Manager.GetRoom(code)
+	if err != nil {
+		return
+	}
+
+	for _, player := range room.Players {
+		state, err := h.Manager.GetGameState(code, player.ID)
+		if err != nil {
+			continue
+		}
+
+		h.Hub.SendToPlayer(
+			code,
+			player.ID,
+			realtime.Event{
+				Type: "game_state",
+				Data: state,
+			},
+		)
+	}
 }
