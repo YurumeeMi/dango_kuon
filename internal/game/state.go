@@ -8,17 +8,18 @@ type PlayerState struct {
 }
 
 type GameState struct {
-	Players       []PlayerState `json:"players"`
-	Hand          []Card        `json:"hand"`
-	TopCard       Card          `json:"top_card"`
-	CurrentColor  Color         `json:"current_color"`
-	CurrentPlayer string        `json:"current_player"`
-	Direction     int           `json:"direction"`
-	DrawPileCount int           `json:"draw_pile_count"`
-	PendingDraw   int           `json:"pending_draw"`
-	Winner        string        `json:"winner"`
-	YourTurn      bool          `json:"your_turn"`
-	GameOver      bool          `json:"game_over"`
+	Players          []PlayerState    `json:"players"`
+	Hand             []Card           `json:"hand"`
+	TopCard          Card             `json:"top_card"`
+	CurrentColor     Color            `json:"current_color"`
+	CurrentPlayer    string           `json:"current_player"`
+	Direction        int              `json:"direction"`
+	DrawPileCount    int              `json:"draw_pile_count"`
+	PendingDraw      int              `json:"pending_draw"`
+	Winner           string           `json:"winner"`
+	YourTurn         bool             `json:"your_turn"`
+	GameOver         bool             `json:"game_over"`
+	AvailableActions AvailableActions `json:"available_actions"`
 }
 
 func (m *Match) GetState(playerID string) (*GameState, error) {
@@ -57,17 +58,18 @@ func (m *Match) GetState(playerID string) (*GameState, error) {
 	gameOver := m.Winner != ""
 
 	state := &GameState{
-		Players:       players,
-		Hand:          hand.Cards(),
-		TopCard:       topCard,
-		CurrentColor:  m.CurrentColor,
-		CurrentPlayer: m.CurrentPlayer(),
-		Direction:     m.Direction,
-		DrawPileCount: len(m.DrawPile.Cards),
-		PendingDraw:   m.PendingDraw,
-		Winner:        m.Winner,
-		YourTurn:      !gameOver && m.IsPlayerTurn(playerID),
-		GameOver:      gameOver,
+		Players:          players,
+		Hand:             hand.Cards(),
+		TopCard:          topCard,
+		CurrentColor:     m.CurrentColor,
+		CurrentPlayer:    m.CurrentPlayer(),
+		Direction:        m.Direction,
+		DrawPileCount:    len(m.DrawPile.Cards),
+		PendingDraw:      m.PendingDraw,
+		Winner:           m.Winner,
+		YourTurn:         !gameOver && m.IsPlayerTurn(playerID),
+		GameOver:         gameOver,
+		AvailableActions: m.GetAvailableActions(playerID), // checks if there are available actions
 	}
 	return state, nil
 }
