@@ -10,6 +10,7 @@ type Hub struct {
 	mu                sync.RWMutex
 	rooms             map[string]map[*Client]struct{}
 	disconnectedSince map[string]time.Time
+	connections       map[string]int
 }
 
 type Event struct {
@@ -21,6 +22,7 @@ func NewHub() *Hub {
 	return &Hub{
 		rooms:             make(map[string]map[*Client]struct{}),
 		disconnectedSince: make(map[string]time.Time),
+		connections:       make(map[string]int),
 	}
 }
 
@@ -149,4 +151,29 @@ func (h *Hub) ForgetRoom(code string) {
 	defer h.mu.Unlock()
 
 	delete(h.disconnectedSince, code)
+}
+
+const MaxConnectionsPerPlayer = 3
+
+func (h *Hub) ReserveConnection(playerID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.connections[playerID] >= MaxConnectionsPerPlayer {
+		return false
+	}
+
+	h.connections[playerID]++
+	return true
+}
+
+func (h *Hub) ReleaseConnection(playerID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.connections[playerID] <= 1 {
+		delete(h.connections, playerID)
+		return
+	}
+	h.connections[playerID]--
 }
