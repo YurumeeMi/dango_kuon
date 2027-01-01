@@ -33,7 +33,14 @@ func (h *Hub) ServeClient(
 
 	client := NewClient(playerID, rooomCode, conn)
 
-	h.Register(client)
+	if !h.Register(client) {
+		conn.Close(
+			websocket.StatusGoingAway,
+			"Server shutting down",
+		)
+
+		return
+	}
 	defer h.Unregister(client)
 
 	if onConnect != nil {

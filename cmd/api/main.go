@@ -5,8 +5,13 @@ import (
 	"dango_kuon/internal/ratelimit"
 	"dango_kuon/internal/room"
 	"dango_kuon/internal/session"
+	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,11 +25,16 @@ func main() {
 	sessionManager := session.NewManager()
 	sessionHandler := session.NewHandler(sessionManager, false)
 	roomHandler := room.NewHandler(roomManager)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	var workers sync.WaitGroup
 
-	go roomHandler.RunTurnTimers(ctx)
-	go roomHandler.RunRoomCleanup(ctx)
+	workers.Go(func() {
+		roomHandler.RunTurnTimers(ctx)
+	})
+	workers.Go(func() {
+		roomHandler.RunRoomCleanup(ctx)
+	})
 	guestLimit := ratelimit.New(rate.Every(2*time.Second), 30)
 	createLimit := ratelimit.New(rate.Every(12*time.Second), 5)
 	joinLimit := ratelimit.New(rate.Every(4*time.Second), 15)
@@ -32,14 +42,14 @@ func main() {
 	wsLimit := ratelimit.New(rate.Every(6*time.Second), 10)
 	apiLimit := ratelimit.New(60, 100)
 
-	go guestLimit.RunCleanup(ctx)
-	go createLimit.RunCleanup(ctx)
-	go joinLimit.RunCleanup(ctx)
-	go gameLimit.RunCleanup(ctx)
-	go wsLimit.RunCleanup(ctx)
-	go apiLimit.RunCleanup(ctx)
+	workers.Go(func() { guestLimit.RunCleanup(ctx) })
+	workers.Go(func() { createLimit.RunCleanup(ctx) })
+	workers.Go(func() { joinLimit.RunCleanup(ctx) })
+	workers.Go(func() { gameLimit.RunCleanup(ctx) })
+	workers.Go(func() { wsLimit.RunCleanup(ctx) })
+	workers.Go(func() { apiLimit.RunCleanup(ctx) })
 
-	go func() {
+	workers.Go(func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 
@@ -52,7 +62,7 @@ func main() {
 				sessionManager.CleanupExpired()
 			}
 		}
-	}()
+	})
 	router.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Dango uno server is up!"))
 	})
@@ -99,7 +109,52 @@ func main() {
 			})
 		})
 	})
-	if err := http.ListenAndServe(":8080", router); err != nil {
-		log.Fatal((err))
+	server := &http.Server{
+		Addr:              ":8080",
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+
+	serverErr := make(chan error, 1)
+
+	go func() {
+		log.Println("Dango Kuon listening on :8080")
+		serverErr <- server.ListenAndServe()
+
+	}()
+
+	select {
+	case <-ctx.Done():
+		log.Println("Shutdown signal received")
+
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("Server error: %v", err)
+		}
+		return
+	}
+	cancel()
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
+	defer shutdownCancel()
+
+	log.Println("Shutting down HTTP server...")
+	log.Println("Closing WebSocket connections...")
+
+	roomHandler.Hub.Shutdown()
+
+	log.Println("WebSocket connections closed")
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Graceful shutdown failed %v", err)
+		server.Close()
+	}
+
+	log.Println("HTTP server stopped")
+	log.Println("Waiting for background workers...")
+	workers.Wait()
+	log.Println("All background workers stopped")
 }

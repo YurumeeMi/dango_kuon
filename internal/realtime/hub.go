@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 type Hub struct {
@@ -11,6 +13,7 @@ type Hub struct {
 	rooms             map[string]map[*Client]struct{}
 	disconnectedSince map[string]time.Time
 	connections       map[string]int
+	shuttingDown      bool
 }
 
 type Event struct {
@@ -26,16 +29,21 @@ func NewHub() *Hub {
 	}
 }
 
-func (h *Hub) Register(c *Client) {
+func (h *Hub) Register(c *Client) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if h.shuttingDown {
+		return false
+	}
 	if h.rooms[c.RoomCode] == nil {
 		h.rooms[c.RoomCode] = make(map[*Client]struct{})
 	}
 
 	h.rooms[c.RoomCode][c] = struct{}{}
 	delete(h.disconnectedSince, c.RoomCode)
+
+	return true
 }
 
 func (h *Hub) Unregister(c *Client) {
@@ -55,6 +63,7 @@ func (h *Hub) Unregister(c *Client) {
 		delete(h.rooms, c.RoomCode)
 		h.disconnectedSince[c.RoomCode] = time.Now()
 	}
+
 }
 
 func (h *Hub) ClientCount(roomCode string) int {
@@ -176,4 +185,38 @@ func (h *Hub) ReleaseConnection(playerID string) {
 		return
 	}
 	h.connections[playerID]--
+}
+
+func (h *Hub) Shutdown() {
+	h.mu.Lock()
+
+	if h.shuttingDown {
+		h.mu.Unlock()
+		return
+	}
+
+	h.shuttingDown = true
+
+	var clients []*Client
+
+	for _, room := range h.rooms {
+		for client := range room {
+			clients = append(clients, client)
+		}
+	}
+
+	h.mu.Unlock()
+
+	var wg sync.WaitGroup
+
+	for _, client := range clients {
+		wg.Go(func() {
+			client.conn.Close(
+				websocket.StatusGoingAway,
+				"Server shutting down",
+			)
+		})
+	}
+
+	wg.Wait()
 }
