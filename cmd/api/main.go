@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"dango_kuon/internal/account"
 	"dango_kuon/internal/database"
 	"dango_kuon/internal/ratelimit"
 	"dango_kuon/internal/room"
@@ -66,6 +67,9 @@ func main() {
 
 	log.Println("Database migrations completed")
 
+	accountRepo := account.NewRepository(db)
+	accountService := account.NewService(accountRepo)
+	accountHandler := account.NewHandler(accountService)
 	var workers sync.WaitGroup
 
 	workers.Go(func() {
@@ -80,6 +84,10 @@ func main() {
 	gameLimit := ratelimit.New(10, 20)
 	wsLimit := ratelimit.New(rate.Every(6*time.Second), 10)
 	apiLimit := ratelimit.New(60, 100)
+	registerLimit := ratelimit.New(
+		rate.Every(60*time.Second),
+		5,
+	)
 
 	workers.Go(func() { guestLimit.RunCleanup(ctx) })
 	workers.Go(func() { createLimit.RunCleanup(ctx) })
@@ -87,6 +95,7 @@ func main() {
 	workers.Go(func() { gameLimit.RunCleanup(ctx) })
 	workers.Go(func() { wsLimit.RunCleanup(ctx) })
 	workers.Go(func() { apiLimit.RunCleanup(ctx) })
+	workers.Go(func() { registerLimit.RunCleanup(ctx) })
 
 	workers.Go(func() {
 		ticker := time.NewTicker(5 * time.Minute)
@@ -109,6 +118,9 @@ func main() {
 		r.With(guestLimit.ByIP).Post(
 			"/session/guest",
 			sessionHandler.CreateGuest,
+		)
+		r.With(registerLimit.ByIP).Post(
+			"/account/register", accountHandler.Register,
 		)
 
 		r.Get("/session/me", sessionHandler.Me)

@@ -1,6 +1,9 @@
 package account
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestHashPassword(t *testing.T) {
 	password := "DangoKuon@2027"
@@ -89,5 +92,72 @@ func BenchmarkHashPassword(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestHashConcurrencyLimit(t *testing.T) {
+	for i := 0; i < MaxConcurrentHashes; i++ {
+		hashSlots <- struct{}{}
+	}
+
+	defer func() {
+		for i := 0; i < MaxConcurrentHashes; i++ {
+			<-hashSlots
+		}
+	}()
+
+	_, err := HashPassword("DangoTestPassword2027!")
+
+	if !errors.Is(err, ErrHashBusy) {
+		t.Fatalf("expected ErrHashBusy, got %v", err)
+	}
+
+	match, err := VerifyPassword(
+		"DangoTestPassword2027!",
+		"unused",
+	)
+
+	if !errors.Is(err, ErrHashBusy) {
+		t.Fatalf("expected ErrHashBusy, got %v", err)
+	}
+
+	if match {
+		t.Fatal("verification succeeded while busy")
+	}
+}
+
+func TestHashSlotRecovery(t *testing.T) {
+	hash, err := HashPassword("DangoTestPassword2027!")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(hashSlots) != 0 {
+		t.Fatal("hashing slot was not released")
+	}
+
+	match, err := VerifyPassword(
+		"DangoTestPassword2027!",
+		hash,
+	)
+
+	if err != nil || !match {
+		t.Fatal("password verification failed")
+	}
+
+	if len(hashSlots) != 0 {
+		t.Fatal("verification slot was not released")
+	}
+}
+
+func TestHashSlotErrorRecovery(t *testing.T) {
+	_, err := VerifyPassword("password", "invalid-hash")
+
+	if err == nil {
+		t.Fatal("expected malformed hash error")
+	}
+
+	if len(hashSlots) != 0 {
+		t.Fatal("slot leaked after verification error")
 	}
 }
