@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"dango_kuon/internal/database"
 	"dango_kuon/internal/ratelimit"
 	"dango_kuon/internal/room"
 	"dango_kuon/internal/session"
@@ -15,10 +16,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/joho/godotenv"
 	"golang.org/x/time/rate"
 )
 
 func main() {
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		log.Fatal("Failed to load .env file")
+	}
 	router := chi.NewRouter()
 
 	roomManager := room.NewManager()
@@ -27,6 +32,40 @@ func main() {
 	roomHandler := room.NewHandler(roomManager)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+
+	databaseURL := os.Getenv("DB_URL")
+
+	if databaseURL == "" {
+		log.Fatalf("DB_URL is required")
+	}
+
+	db, err := database.Connect(ctx, databaseURL)
+	if err != nil {
+		log.Fatalf("Database connection failed:  %v", err)
+	}
+
+	defer func() {
+		db.Close()
+		log.Println("Database connection pool closed")
+	}()
+
+	log.Println("Postgres connected successfukky")
+
+	migrationCtx, migrationCancel := context.WithTimeout(
+		ctx,
+		30*time.Second,
+	)
+
+	err = database.Migrate(migrationCtx, db)
+	migrationCancel()
+
+	if err != nil {
+		log.Printf("Database migration failed: %v", err)
+		return
+	}
+
+	log.Println("Database migrations completed")
+
 	var workers sync.WaitGroup
 
 	workers.Go(func() {
